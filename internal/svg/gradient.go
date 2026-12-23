@@ -108,7 +108,7 @@ func (p *parserState) parseGradientNode(node *xmlNode, id string) (model.Gradien
 		}
 	}
 
-	stops, err := parseGradientStops(node.Children, p.opts.Mode)
+	stops, err := p.parseGradientStops(node.Children, p.opts.Mode)
 	if err != nil {
 		return model.Gradient{}, err
 	}
@@ -242,13 +242,13 @@ func parseGradientCoord(raw string, defaultValue float64, units model.GradientUn
 	return v, nil
 }
 
-func parseGradientStops(children []*xmlNode, mode ParseMode) ([]model.GradientStop, error) {
+func (p *parserState) parseGradientStops(children []*xmlNode, mode ParseMode) ([]model.GradientStop, error) {
 	out := make([]model.GradientStop, 0, 8)
 	for _, child := range children {
 		if child.Name != "stop" {
 			continue
 		}
-		stop, ok, err := parseGradientStop(child, mode)
+		stop, ok, err := parseGradientStop(p.mergedAttrs(child), mode)
 		if err != nil {
 			return nil, err
 		}
@@ -259,9 +259,9 @@ func parseGradientStops(children []*xmlNode, mode ParseMode) ([]model.GradientSt
 	return out, nil
 }
 
-func parseGradientStop(node *xmlNode, mode ParseMode) (model.GradientStop, bool, error) {
+func parseGradientStop(attrs map[string]string, mode ParseMode) (model.GradientStop, bool, error) {
 	props := map[string]string{}
-	for k, v := range node.Attrs {
+	for k, v := range attrs {
 		props[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
 	}
 	if rawStyle, ok := props["style"]; ok {

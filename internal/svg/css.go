@@ -1,28 +1,46 @@
 package svg
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 )
 
-type cssSelectorKind uint8
+type cssCompound struct {
+	Element string
+	ID      string
+	Classes []string
+}
+
+type cssCombinator uint8
 
 const (
-	cssSelectorElement cssSelectorKind = iota
-	cssSelectorClass
-	cssSelectorID
+	cssDescendant cssCombinator = iota
+	cssChild
 )
 
 type cssSelector struct {
-	Kind  cssSelectorKind
-	Value string
+	Parts []cssCompound
+	Links []cssCombinator
+}
+
+type cssSpecificity struct {
+	IDs, Classes, Elements int
+}
+
+func (a cssSpecificity) less(b cssSpecificity) bool {
+	if a.IDs != b.IDs {
+		return a.IDs < b.IDs
+	}
+	if a.Classes != b.Classes {
+		return a.Classes < b.Classes
+	}
+	return a.Elements < b.Elements
 }
 
 type cssRule struct {
 	Selector    cssSelector
 	Props       map[string]string
-	Specificity int
+	Specificity cssSpecificity
 	Order       int
 }
 
@@ -31,10 +49,12 @@ func (p *parserState) collectCSS(node *xmlNode) {
 		return
 	}
 	if node.Name == "style" {
-		raw := strings.TrimSpace(node.Text)
-		if raw != "" {
-			p.cssRules = append(p.cssRules, parseCSSRules(raw)...)
+		rules := parseCSSRules(node.Text)
+		for i := range rules {
+			// Document order is global, not reset for each style element.
+			rules[i].Order += len(p.cssRules)
 		}
+		p.cssRules = append(p.cssRules, rules...)
 	}
 	for _, child := range node.Children {
 		p.collectCSS(child)
@@ -44,44 +64,21 @@ func (p *parserState) collectCSS(node *xmlNode) {
 func parseCSSRules(raw string) []cssRule {
 	raw = stripCSSComments(raw)
 	out := make([]cssRule, 0, 16)
-	order := 0
-
 	for _, block := range strings.Split(raw, "}") {
-		block = strings.TrimSpace(block)
-		if block == "" {
-			continue
-		}
-		parts := strings.SplitN(block, "{", 2)
+		parts := strings.SplitN(strings.TrimSpace(block), "{", 2)
 		if len(parts) != 2 {
 			continue
 		}
-		selectorsPart := strings.TrimSpace(parts[0])
-		declPart := strings.TrimSpace(parts[1])
-		if selectorsPart == "" || declPart == "" {
-			continue
-		}
-		props := parseStyleDeclarations(declPart)
+		props := parseStyleDeclarations(parts[1])
 		if len(props) == 0 {
 			continue
 		}
-		selectors := strings.Split(selectorsPart, ",")
-		for _, selRaw := range selectors {
-			selRaw = strings.TrimSpace(selRaw)
-			sel, spec, ok := parseSimpleSelector(selRaw)
+		for _, selRaw := range strings.Split(parts[0], ",") {
+			sel, spec, ok := parseSelector(selRaw)
 			if !ok {
 				continue
 			}
-			cp := make(map[string]string, len(props))
-			for k, v := range props {
-				cp[k] = v
-			}
-			out = append(out, cssRule{
-				Selector:    sel,
-				Props:       cp,
-				Specificity: spec,
-				Order:       order,
-			})
-			order++
+			out = append(out, cssRule{Selector: sel, Props: props, Specificity: spec, Order: len(out)})
 		}
 	}
 	return out
@@ -89,16 +86,13 @@ func parseCSSRules(raw string) []cssRule {
 
 func stripCSSComments(raw string) string {
 	var b strings.Builder
-	i := 0
-	for i < len(raw) {
-		if i+1 < len(raw) && raw[i] == '/' && raw[i+1] == '*' {
-			i += 2
-			for i+1 < len(raw) && !(raw[i] == '*' && raw[i+1] == '/') {
-				i++
+	for i := 0; i < len(raw); {
+		if strings.HasPrefix(raw[i:], "/*") {
+			end := strings.Index(raw[i+2:], "*/")
+			if end < 0 {
+				break
 			}
-			if i+1 < len(raw) {
-				i += 2
-			}
+			i += 2 + end + 2
 			continue
 		}
 		b.WriteByte(raw[i])
@@ -107,29 +101,88 @@ func stripCSSComments(raw string) string {
 	return b.String()
 }
 
-func parseSimpleSelector(raw string) (cssSelector, int, bool) {
-	raw = strings.TrimSpace(strings.ToLower(raw))
-	if raw == "" {
-		return cssSelector{}, 0, false
+func cssNameByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' ||
+		b == '-' || b == '_' || b >= 0x80
+}
+
+func parseCompound(raw string) (cssCompound, cssSpecificity, bool) {
+	var c cssCompound
+	var spec cssSpecificity
+	i := 0
+	if len(raw) == 0 {
+		return c, spec, false
 	}
-	if strings.ContainsAny(raw, " >+~:[") || strings.Contains(raw, " ") {
-		return cssSelector{}, 0, false
-	}
-	if strings.HasPrefix(raw, "#") {
-		id := strings.TrimSpace(raw[1:])
-		if id == "" {
-			return cssSelector{}, 0, false
+	if raw[0] == '*' {
+		i++
+	} else if raw[0] != '.' && raw[0] != '#' {
+		for i < len(raw) && cssNameByte(raw[i]) {
+			i++
 		}
-		return cssSelector{Kind: cssSelectorID, Value: id}, 100, true
-	}
-	if strings.HasPrefix(raw, ".") {
-		className := strings.TrimSpace(raw[1:])
-		if className == "" {
-			return cssSelector{}, 0, false
+		if i == 0 {
+			return c, spec, false
 		}
-		return cssSelector{Kind: cssSelectorClass, Value: className}, 10, true
+		c.Element = strings.ToLower(raw[:i])
+		spec.Elements++
 	}
-	return cssSelector{Kind: cssSelectorElement, Value: raw}, 1, true
+	for i < len(raw) {
+		prefix := raw[i]
+		if prefix != '.' && prefix != '#' {
+			return c, spec, false
+		}
+		i++
+		start := i
+		for i < len(raw) && cssNameByte(raw[i]) {
+			i++
+		}
+		if start == i {
+			return c, spec, false
+		}
+		name := raw[start:i]
+		if prefix == '#' {
+			if c.ID != "" && c.ID != name {
+				return c, spec, false
+			}
+			c.ID = name
+			spec.IDs++
+		} else {
+			c.Classes = append(c.Classes, name)
+			spec.Classes++
+		}
+	}
+	return c, spec, true
+}
+
+func parseSelector(raw string) (cssSelector, cssSpecificity, bool) {
+	var sel cssSelector
+	var spec cssSpecificity
+	tokens := strings.Fields(strings.ReplaceAll(strings.TrimSpace(raw), ">", " > "))
+	if len(tokens) == 0 || len(tokens) > 64 {
+		return sel, spec, false
+	}
+	next := cssDescendant
+	for _, token := range tokens {
+		if token == ">" {
+			if len(sel.Parts) == 0 || next == cssChild {
+				return sel, spec, false
+			}
+			next = cssChild
+			continue
+		}
+		compound, s, ok := parseCompound(token)
+		if !ok {
+			return sel, spec, false
+		}
+		if len(sel.Parts) > 0 {
+			sel.Links = append(sel.Links, next)
+		}
+		sel.Parts = append(sel.Parts, compound)
+		spec.IDs += s.IDs
+		spec.Classes += s.Classes
+		spec.Elements += s.Elements
+		next = cssDescendant
+	}
+	return sel, spec, next != cssChild && len(sel.Parts) > 0
 }
 
 func (p *parserState) mergedAttrs(node *xmlNode) map[string]string {
@@ -146,7 +199,7 @@ func (p *parserState) mergedAttrs(node *xmlNode) map[string]string {
 		}
 		sort.SliceStable(matched, func(i, j int) bool {
 			if matched[i].Specificity != matched[j].Specificity {
-				return matched[i].Specificity < matched[j].Specificity
+				return matched[i].Specificity.less(matched[j].Specificity)
 			}
 			return matched[i].Order < matched[j].Order
 		})
@@ -159,28 +212,64 @@ func (p *parserState) mergedAttrs(node *xmlNode) map[string]string {
 	return out
 }
 
+func cssCompoundMatches(sel cssCompound, node *xmlNode) bool {
+	if node == nil || node.Name == "__root__" {
+		return false
+	}
+	if sel.Element != "" && node.Name != sel.Element {
+		return false
+	}
+	// SVG ID and class tokens are case-sensitive.
+	if sel.ID != "" && strings.TrimSpace(node.Attrs["id"]) != sel.ID {
+		return false
+	}
+	if len(sel.Classes) != 0 {
+		have := map[string]bool{}
+		for _, c := range strings.Fields(node.Attrs["class"]) {
+			have[c] = true
+		}
+		for _, c := range sel.Classes {
+			if !have[c] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func cssRuleMatches(sel cssSelector, node *xmlNode) bool {
-	switch sel.Kind {
-	case cssSelectorElement:
-		return strings.EqualFold(node.Name, sel.Value)
-	case cssSelectorID:
-		return strings.EqualFold(strings.TrimSpace(node.Attrs["id"]), sel.Value)
-	case cssSelectorClass:
-		classAttr := strings.TrimSpace(node.Attrs["class"])
-		if classAttr == "" {
+	if len(sel.Parts) == 0 {
+		return false
+	}
+	type state struct {
+		Node *xmlNode
+		Part int
+	}
+	cache := make(map[state]bool)
+	seen := make(map[state]bool)
+	var match func(*xmlNode, int) bool
+	match = func(n *xmlNode, i int) (result bool) {
+		if n == nil || !cssCompoundMatches(sel.Parts[i], n) {
 			return false
 		}
-		for _, c := range strings.Fields(classAttr) {
-			if strings.EqualFold(strings.TrimSpace(c), sel.Value) {
+		if i == 0 {
+			return true
+		}
+		key := state{n, i}
+		if seen[key] {
+			return cache[key]
+		}
+		seen[key] = true
+		defer func() { cache[key] = result }()
+		if sel.Links[i-1] == cssChild {
+			return match(n.Parent, i-1)
+		}
+		for parent := n.Parent; parent != nil; parent = parent.Parent {
+			if match(parent, i-1) {
 				return true
 			}
 		}
 		return false
-	default:
-		return false
 	}
-}
-
-func (p *parserState) warnCSSUnsupported() error {
-	return fmt.Errorf("some CSS selectors are ignored (only tag/.class/#id are supported)")
+	return match(node, len(sel.Parts)-1)
 }

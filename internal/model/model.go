@@ -63,7 +63,9 @@ type Rect struct {
 }
 
 func (r Rect) IsValid() bool {
-	return r.W > 0 && r.H > 0 && !math.IsNaN(r.W) && !math.IsNaN(r.H)
+	return r.W > 0 && r.H > 0 &&
+		!math.IsNaN(r.W) && !math.IsNaN(r.H) && !math.IsNaN(r.X) && !math.IsNaN(r.Y) &&
+		!math.IsInf(r.W, 0) && !math.IsInf(r.H, 0) && !math.IsInf(r.X, 0) && !math.IsInf(r.Y, 0)
 }
 
 type Point struct {

@@ -1,4 +1,4 @@
-﻿# svgoimg
+# svgoimg
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
@@ -24,7 +24,7 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 - `clipPath`, `mask`（基础几何掩膜管线）
 - `marker`, `pattern`（第 3 阶段基础覆盖）
 - `linearGradient`, `radialGradient`, `stop`
-- `style`（基础选择器支持）
+- `style`（元素、ID、类、复合及关系选择器）
 
 ### 路径命令
 
@@ -50,11 +50,10 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 
 ### CSS
 
-- 支持 `<style>` 的基础选择器：
-- 元素选择器（如 `rect`）
-- 类选择器（如 `.btn`）
-- id 选择器（如 `#logo`）
-- 基础优先级（`element < class < id`，且内联属性仍优先）
+- 支持元素（`rect`）、通配（`*`）、类（`.btn`）和 ID（`#logo`）选择器。
+- 复合（`rect.btn.active`）、分组（`.a, .b`）、后代（`g.theme rect`）和直接子元素（`g > rect`）选择器。
+- 按优先级和文档顺序级联，类和 ID 区分大小写；内联样式优先于普通样式表规则。
+- 样式表规则也应用于渐变色标和图案、标记、裁剪中的常见可复用形状。暂不支持属性、伪类、兄弟选择器及 `!important`。
 
 ### 渐变
 
@@ -83,6 +82,8 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 - 可选背景色
 - 解析模式（`ignore`, `warn`, `strict`）
 - `warn` 模式可选告警回调：`Options.OnWarning func(error)`
+- `MaxInputBytes`（SVG 输入默认 16 MiB）和 `MaxPixels`（输出画布或单个内嵌图片默认最多 16,777,216 像素）；设为零使用默认值。
+- 限制 XML 深度、节点数量及引用展开次数，以防止意外的超量处理。这些限制并不构成对不受信任 SVG 的完整沙箱。
 
 使用 `ParseWarn` 时，非致命解析问题会通过 `OnWarning` 回调上报，并继续渲染。
 
@@ -99,8 +100,10 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 
 ## 安装
 
+需要 Go 1.24.4 或以上版本。[Release](https://github.com/iamshiqing/svgoimg/releases) 中提供命令行工具压缩包与 SHA-256 校验文件。
+
 ```bash
-go get github.com/iamshiqing/svgoimg
+go get github.com/iamshiqing/svgoimg@v0.1.0
 ```
 
 ## 快速使用
@@ -140,6 +143,16 @@ func main() {
 
 ## CLI 示例
 
+安装命令行工具：
+
+```bash
+go install github.com/iamshiqing/svgoimg/cmd/svg2img@v0.1.0
+svg2img -version
+```
+
+可使用 `-max-pixels`、`-max-input-bytes` 调整资源限制。
+
+
 ```bash
 go run ./cmd/svg2img -in examples/assets/sample.svg -out examples/assets/sample.png -w 640 -h 360 -fit contain
 ```
@@ -160,6 +173,16 @@ go run ./cmd/svg2img -in examples/assets/sample.svg -out examples/assets/sample.
   <use href="#dot" x="10" y="10" width="30" height="30"/>
 </svg>
 ```
+
+## 测试与发布
+
+```bash
+go test -race ./...
+go vet ./...
+go test . -run '^$' -fuzz FuzzDecodeBounded -fuzztime 10s -parallel 2
+```
+
+CI 在提交和 Pull Request 时执行。main 分支上主动更新 VERSION 文件会触发经过测试的 GitHub Release（含 CLI 压缩包）；已发布的版本标签不会被覆盖。
 
 ## Golden 测试资源
 
@@ -220,11 +243,11 @@ go test . -bench BenchmarkDecode -benchmem
 
 1. 继续完善 `symbol/use` 与 `preserveAspectRatio` 的规范一致性。
 2. 将当前几何掩膜升级为完整 SVG mask 复合模型。
-3. 扩展 CSS（后代选择器、组合选择器、更完整级联规则）。
+3. 扩展 CSS（属性、伪类、兄弟选择器和 !important）。
 4. 增加 `text` 渲染能力。
 5. 逐步补齐 `fe*` filter 能力。
-6. 增加 parser/rasterizer 的 fuzz 测试与更大规模基准集。
+6. 扩大 parser/rasterizer fuzz 测试与基准集。
 
 ## 许可证
 
-建议使用 MIT，可在 `LICENSE` 中补充正式文本。
+MIT，详见 [LICENSE](./LICENSE)。

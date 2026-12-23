@@ -5,21 +5,27 @@ import (
 	"fmt"
 	"image/color"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/iamshiqing/svgoimg"
 )
 
+var version = ""
+
 func main() {
 	var (
-		inPath  string
-		outPath string
-		width   int
-		height  int
-		fit     string
-		bg      string
-		strict  bool
-		tol     float64
+		inPath        string
+		outPath       string
+		width         int
+		height        int
+		fit           string
+		bg            string
+		strict        bool
+		tol           float64
+		maxPixels     uint64
+		maxInputBytes int64
+		showVersion   bool
 	)
 
 	flag.StringVar(&inPath, "in", "", "input svg file path")
@@ -30,8 +36,24 @@ func main() {
 	flag.StringVar(&bg, "bg", "", "background color in #RRGGBB or #RRGGBBAA")
 	flag.BoolVar(&strict, "strict", false, "strict svg parsing mode")
 	flag.Float64Var(&tol, "tol", 0.6, "curve flatten tolerance")
+	flag.Uint64Var(&maxPixels, "max-pixels", svgoimg.DefaultMaxPixels, "maximum output or embedded image pixel count")
+	flag.Int64Var(&maxInputBytes, "max-input-bytes", svgoimg.DefaultMaxInputBytes, "maximum SVG input bytes")
+	flag.BoolVar(&showVersion, "version", false, "print svg2img version")
 	flag.Parse()
 
+	if showVersion {
+		v := version
+		if v == "" {
+			if info, ok := debug.ReadBuildInfo(); ok {
+				v = info.Main.Version
+			}
+		}
+		if v == "" {
+			v = "(devel)"
+		}
+		fmt.Println("svg2img " + v)
+		return
+	}
 	if inPath == "" || outPath == "" {
 		fmt.Fprintln(os.Stderr, "usage: svg2img -in input.svg -out output.png [-w 512 -h 512 -fit contain]")
 		os.Exit(2)
@@ -65,6 +87,8 @@ func main() {
 		Background:     bgColor,
 		ParseMode:      parseMode,
 		CurveTolerance: tol,
+		MaxPixels:      maxPixels,
+		MaxInputBytes:  maxInputBytes,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "render failed:", err)

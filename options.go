@@ -3,6 +3,7 @@ package svgoimg
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"strings"
 
 	"github.com/iamshiqing/svgoimg/internal/raster"
@@ -62,14 +63,29 @@ type Options struct {
 	ParseMode      ParseMode
 	OnWarning      func(error)
 	CurveTolerance float64
+	// MaxPixels limits the output canvas and each embedded raster image.
+	// Zero uses DefaultMaxPixels.
+	MaxPixels uint64
+	// MaxInputBytes limits the size of the SVG document. Zero uses
+	// DefaultMaxInputBytes.
+	MaxInputBytes int64
 }
+
+const DefaultMaxPixels uint64 = 16 * 1024 * 1024
+const DefaultMaxInputBytes int64 = 16 * 1024 * 1024
 
 func (o Options) withDefaults() Options {
 	if o.Fit > FitStretch {
 		o.Fit = FitContain
 	}
-	if o.CurveTolerance <= 0 {
+	if o.CurveTolerance <= 0 || math.IsNaN(o.CurveTolerance) || math.IsInf(o.CurveTolerance, 0) {
 		o.CurveTolerance = 0.6
+	}
+	if o.MaxPixels == 0 {
+		o.MaxPixels = DefaultMaxPixels
+	}
+	if o.MaxInputBytes == 0 {
+		o.MaxInputBytes = DefaultMaxInputBytes
 	}
 	return o
 }
@@ -79,6 +95,7 @@ func (o Options) toSVGOptions() svg.Options {
 		Mode:           svg.ParseMode(o.ParseMode),
 		OnWarning:      o.OnWarning,
 		CurveTolerance: o.CurveTolerance,
+		MaxPixels:      o.MaxPixels,
 	}
 }
 
@@ -88,5 +105,6 @@ func (o Options) toRasterOptions() raster.Options {
 		Height:     o.Height,
 		Fit:        raster.FitMode(o.Fit),
 		Background: o.Background,
+		MaxPixels:  o.MaxPixels,
 	}
 }

@@ -19,7 +19,7 @@ func (p *parserState) elementImage(attrs map[string]string, transform model.Matr
 	if href == "" {
 		return model.ImageDraw{}, false, fmt.Errorf("image missing href")
 	}
-	src, err := decodeImageHref(href)
+	src, err := decodeImageHref(href, p.opts.MaxPixels)
 	if err != nil {
 		return model.ImageDraw{}, false, err
 	}
@@ -71,18 +71,18 @@ func (p *parserState) elementImage(attrs map[string]string, transform model.Matr
 	}, true, nil
 }
 
-func decodeImageHref(raw string) (image.Image, error) {
+func decodeImageHref(raw string, maxPixels uint64) (image.Image, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, fmt.Errorf("empty image href")
 	}
 	if strings.HasPrefix(strings.ToLower(raw), "data:") {
-		return decodeDataURIImage(raw)
+		return decodeDataURIImage(raw, maxPixels)
 	}
 	return nil, fmt.Errorf("unsupported image href %q (only data URI is supported)", raw)
 }
 
-func decodeDataURIImage(uri string) (image.Image, error) {
+func decodeDataURIImage(uri string, maxPixels uint64) (image.Image, error) {
 	comma := strings.IndexByte(uri, ',')
 	if comma < 0 {
 		return nil, fmt.Errorf("invalid data URI")
@@ -123,6 +123,13 @@ func decodeDataURIImage(uri string) (image.Image, error) {
 		payload = []byte(decoded)
 	}
 
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("decode image config: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || uint64(cfg.Width) > maxPixels/uint64(cfg.Height) {
+		return nil, fmt.Errorf("embedded image exceeds pixel limit (%d)", maxPixels)
+	}
 	img, _, err := image.Decode(bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("decode image payload: %w", err)

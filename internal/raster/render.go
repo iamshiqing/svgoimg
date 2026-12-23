@@ -28,7 +28,7 @@ func Render(scene model.Scene, opts Options) (*image.NRGBA, error) {
 		viewBox = model.Rect{X: 0, Y: 0, W: 300, H: 150}
 	}
 
-	canvasW, canvasH, err := resolveCanvasSize(viewBox.W, viewBox.H, opts.Width, opts.Height)
+	canvasW, canvasH, err := resolveCanvasSize(viewBox.W, viewBox.H, opts.Width, opts.Height, opts.MaxPixels)
 	if err != nil {
 		return nil, err
 	}
@@ -150,40 +150,40 @@ type rect struct {
 	H float64
 }
 
-func resolveCanvasSize(srcW, srcH float64, reqW, reqH int) (int, int, error) {
+func resolveCanvasSize(srcW, srcH float64, reqW, reqH int, maxPixels uint64) (int, int, error) {
 	if reqW < 0 || reqH < 0 {
 		return 0, 0, fmt.Errorf("width and height must be >= 0")
 	}
-	if srcW <= 0 || srcH <= 0 {
+	if srcW <= 0 || srcH <= 0 || math.IsInf(srcW, 0) || math.IsInf(srcH, 0) || math.IsNaN(srcW) || math.IsNaN(srcH) {
 		srcW, srcH = 300, 150
 	}
-
+	var w, h float64
 	switch {
 	case reqW > 0 && reqH > 0:
-		return reqW, reqH, nil
+		w, h = float64(reqW), float64(reqH)
 	case reqW > 0:
-		h := int(math.Round(float64(reqW) * srcH / srcW))
-		if h < 1 {
-			h = 1
-		}
-		return reqW, h, nil
+		w, h = float64(reqW), math.Round(float64(reqW)*srcH/srcW)
 	case reqH > 0:
-		w := int(math.Round(float64(reqH) * srcW / srcH))
-		if w < 1 {
-			w = 1
-		}
-		return w, reqH, nil
+		w, h = math.Round(float64(reqH)*srcW/srcH), float64(reqH)
 	default:
-		w := int(math.Round(srcW))
-		h := int(math.Round(srcH))
-		if w < 1 {
-			w = 1
-		}
-		if h < 1 {
-			h = 1
-		}
-		return w, h, nil
+		w, h = math.Round(srcW), math.Round(srcH)
 	}
+	w, h = math.Max(1, w), math.Max(1, h)
+	// NRGBA stores four bytes per pixel; bound conversions and multiplication
+	// before image.NewNRGBA can panic on an invalid or overflowing size.
+	maxAlloc := uint64(^uint(0)>>1) / 4
+	if maxPixels > maxAlloc {
+		maxPixels = maxAlloc
+	}
+	if math.IsNaN(w) || math.IsNaN(h) || math.IsInf(w, 0) || math.IsInf(h, 0) ||
+		w > float64(maxPixels) || h > float64(maxPixels) {
+		return 0, 0, fmt.Errorf("output dimensions exceed pixel limit (%d)", maxPixels)
+	}
+	wi, hi := uint64(w), uint64(h)
+	if wi == 0 || hi == 0 || wi > maxPixels/hi {
+		return 0, 0, fmt.Errorf("output dimensions exceed pixel limit (%d)", maxPixels)
+	}
+	return int(wi), int(hi), nil
 }
 
 func fitTarget(canvasW, canvasH, srcW, srcH float64, fit FitMode) rect {

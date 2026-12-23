@@ -64,7 +64,11 @@ func (p *parserState) walkClipNode(node *xmlNode, parentTransform model.Matrix, 
 	if node == nil {
 		return nil
 	}
-	style, err := applyStyleAttributes(model.DefaultStyle(), node.Attrs, ParseIgnore)
+	if err := p.visit(); err != nil {
+		return err
+	}
+	attrs := p.mergedAttrs(node)
+	style, err := applyStyleAttributes(model.DefaultStyle(), attrs, ParseIgnore)
 	if err != nil {
 		return err
 	}
@@ -91,6 +95,10 @@ func (p *parserState) walkClipNode(node *xmlNode, parentTransform model.Matrix, 
 		if target == nil {
 			return fmt.Errorf("clip use reference %q not found", id)
 		}
+		if err := p.enterUse(id); err != nil {
+			return err
+		}
+		defer p.leaveUse(id)
 		vw, vh := p.scene.ViewBox.W, p.scene.ViewBox.H
 		if vw <= 0 {
 			vw = 300
@@ -185,9 +193,6 @@ func parseURLRef(raw string) (string, error) {
 		if strings.HasPrefix(ref, "#") {
 			return strings.TrimSpace(ref[1:]), nil
 		}
-		if i := strings.IndexByte(ref, '#'); i >= 0 && i < len(ref)-1 {
-			return strings.TrimSpace(ref[i+1:]), nil
-		}
 		return "", fmt.Errorf("url reference must point to #id, got %q", raw)
 	}
 	if strings.HasPrefix(raw, "#") {
@@ -218,6 +223,9 @@ func (p *parserState) walkMaskNode(node *xmlNode, inherited model.Style, parentT
 	if node == nil {
 		return nil
 	}
+	if err := p.visit(); err != nil {
+		return err
+	}
 	attrs := p.mergedAttrs(node)
 	style, err := applyStyleAttributes(inherited, attrs, p.opts.Mode)
 	if err != nil {
@@ -245,6 +253,10 @@ func (p *parserState) walkMaskNode(node *xmlNode, inherited model.Style, parentT
 		if target == nil {
 			return fmt.Errorf("mask use reference %q not found", id)
 		}
+		if err := p.enterUse(id); err != nil {
+			return err
+		}
+		defer p.leaveUse(id)
 		vw := p.scene.ViewBox.W
 		if vw <= 0 {
 			vw = 300

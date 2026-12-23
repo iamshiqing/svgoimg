@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"os"
 
 	"github.com/iamshiqing/svgoimg/internal/raster"
@@ -13,13 +14,23 @@ import (
 )
 
 func Decode(r io.Reader, opts *Options) (*image.NRGBA, error) {
+	if r == nil {
+		return nil, fmt.Errorf("nil reader")
+	}
 	options := Options{}
 	if opts != nil {
 		options = *opts
 	}
 	options = options.withDefaults()
 
-	scene, err := svg.Parse(r, options.toSVGOptions())
+	if options.MaxInputBytes < 0 || options.MaxInputBytes == math.MaxInt64 {
+		return nil, fmt.Errorf("MaxInputBytes must be positive and less than MaxInt64")
+	}
+	limited := &io.LimitedReader{R: r, N: options.MaxInputBytes + 1}
+	scene, err := svg.Parse(limited, options.toSVGOptions())
+	if limited.N == 0 {
+		return nil, fmt.Errorf("SVG input exceeds %d byte limit", options.MaxInputBytes)
+	}
 	if err != nil {
 		return nil, err
 	}

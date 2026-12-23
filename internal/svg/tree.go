@@ -12,7 +12,11 @@ type xmlNode struct {
 	Attrs    map[string]string
 	Text     string
 	Children []*xmlNode
+	Parent   *xmlNode
 }
+
+const maxXMLDepth = 256
+const maxXMLNodes = 100000
 
 func parseXMLTree(r io.Reader) (*xmlNode, error) {
 	root := &xmlNode{
@@ -20,6 +24,7 @@ func parseXMLTree(r io.Reader) (*xmlNode, error) {
 		Attrs: map[string]string{},
 	}
 	stack := []*xmlNode{root}
+	nodes := 0
 
 	dec := xml.NewDecoder(r)
 	for {
@@ -32,11 +37,16 @@ func parseXMLTree(r io.Reader) (*xmlNode, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			n := &xmlNode{
-				Name:  strings.ToLower(strings.TrimSpace(t.Name.Local)),
-				Attrs: attrsMap(t.Attr),
+			nodes++
+			if len(stack) > maxXMLDepth || nodes > maxXMLNodes {
+				return nil, fmt.Errorf("SVG XML complexity limit exceeded")
 			}
 			parent := stack[len(stack)-1]
+			n := &xmlNode{
+				Name:   strings.ToLower(strings.TrimSpace(t.Name.Local)),
+				Attrs:  attrsMap(t.Attr),
+				Parent: parent,
+			}
 			parent.Children = append(parent.Children, n)
 			stack = append(stack, n)
 		case xml.EndElement:
@@ -49,6 +59,9 @@ func parseXMLTree(r io.Reader) (*xmlNode, error) {
 			}
 			stack[len(stack)-1].Text += string(t)
 		}
+	}
+	if len(root.Children) != 1 || root.Children[0].Name != "svg" {
+		return nil, fmt.Errorf("document must contain exactly one svg root element")
 	}
 	return root, nil
 }

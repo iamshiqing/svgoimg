@@ -1,4 +1,4 @@
-﻿# svgoimg
+# svgoimg
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
@@ -24,7 +24,7 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 - `clipPath`, `mask` (basic geometry mask pipeline)
 - `marker`, `pattern` (phase-3 baseline coverage)
 - `linearGradient`, `radialGradient`, `stop`
-- `style` (basic selector support)
+- `style` (element, ID, class, compound and combinator selectors)
 
 ### Path commands
 
@@ -50,11 +50,10 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 
 ### CSS
 
-- Inline `<style>` support for simple selectors:
-- element selector (e.g. `rect`)
-- class selector (e.g. `.btn`)
-- id selector (e.g. `#logo`)
-- basic specificity order (`element < class < id`, inline attributes still override)
+- Element (e.g. `rect`), universal (`*`), class (`.btn`) and ID (`#logo`) selectors.
+- Compound (`rect.btn.active`), grouped (`.a, .b`), descendant (`g.theme rect`) and direct-child (`g > rect`) selectors.
+- Specificity and source order across style blocks; class/ID names are case-sensitive. Inline style declarations override normal stylesheet declarations.
+- Stylesheet rules also apply to gradient stops and reusable pattern/marker/clip shapes. Attribute selectors, pseudo-classes, sibling combinators and `!important` are not supported.
 
 ### Gradients
 
@@ -83,6 +82,8 @@ Pure-Go SVG renderer that converts SVG into Go `image.Image` with built-in `defs
 - Optional background color
 - Parse mode (`ignore`, `warn`, `strict`)
 - Optional warning callback in warn mode: `Options.OnWarning func(error)`
+- `MaxInputBytes` (default 16 MiB) and `MaxPixels` (default 16,777,216 per output canvas or embedded image); zero selects the default.
+- XML tree depth, node count and reference expansion have fixed limits to guard against accidental excessive work. These are defense-in-depth checks, not a full sandbox for untrusted SVGs.
 
 When using `ParseWarn`, non-fatal parse issues are reported through `OnWarning` and rendering continues.
 
@@ -99,8 +100,10 @@ These are planned in incremental milestones.
 
 ## Installation
 
+Requires Go 1.24.4 or newer. [Releases](https://github.com/iamshiqing/svgoimg/releases) include CLI archives and SHA-256 checksums.
+
 ```bash
-go get github.com/iamshiqing/svgoimg
+go get github.com/iamshiqing/svgoimg@v0.1.0
 ```
 
 ## Quick Start
@@ -140,6 +143,16 @@ func main() {
 
 ## CLI Example
 
+Install the versioned CLI:
+
+```bash
+go install github.com/iamshiqing/svgoimg/cmd/svg2img@v0.1.0
+svg2img -version
+```
+
+The CLI supports `-max-pixels` and `-max-input-bytes` to configure resource limits.
+
+
 ```bash
 go run ./cmd/svg2img -in examples/assets/sample.svg -out examples/assets/sample.png -w 640 -h 360 -fit contain
 ```
@@ -160,6 +173,16 @@ go run ./cmd/svg2img -in examples/assets/sample.svg -out examples/assets/sample.
   <use href="#dot" x="10" y="10" width="30" height="30"/>
 </svg>
 ```
+
+## Testing and releases
+
+```bash
+go test -race ./...
+go vet ./...
+go test . -run '^$' -fuzz FuzzDecodeBounded -fuzztime 10s -parallel 2
+```
+
+CI runs tests on pushes and pull requests. A deliberate VERSION change on main triggers a tested GitHub release (including CLI archives); published version tags are never overwritten.
 
 ## Golden Test Assets
 
@@ -220,11 +243,11 @@ go test . -bench BenchmarkDecode -benchmem
 
 1. Expand `symbol/use` + `preserveAspectRatio` toward full spec behavior.
 2. Upgrade mask pipeline from geometry baseline to full SVG compositing semantics.
-3. Extend CSS support (descendant selectors, grouped selectors, richer cascade).
+3. Extend CSS support to attribute selectors, pseudo-classes, sibling combinators and !important.
 4. Add `text` rendering support.
 5. Add filter primitives (`fe*`) incrementally.
-6. Add parser/rasterizer fuzz tests and larger benchmark suites.
+6. Expand parser/rasterizer fuzz coverage and larger benchmark suites.
 
 ## License
 
-MIT (add your preferred license text in `LICENSE` if needed).
+MIT. See [LICENSE](./LICENSE).

@@ -1,0 +1,27 @@
+name: Go CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Vet
+        run: go vet ./...
+      - name: Tests and golden images
+        run: go test -race ./...
+      - name: Fuzz smoke test
+        run: go test . -run '^$' -fuzz FuzzDecodeBounded -fuzztime 5s -parallel 2
+      - name: CLI smoke test
+        run: |
+          go run ./cmd/svg2img -in examples/assets/sample.svg -out /tmp/sample.png -w 128 -h 128
+          test -s /tmp/sample.png

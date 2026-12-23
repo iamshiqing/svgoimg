@@ -221,7 +221,11 @@ func (p *parserState) walkMarkerNode(node *xmlNode, inherited model.Style, paren
 	if node == nil {
 		return nil
 	}
-	style, err := applyStyleAttributes(inherited, node.Attrs, p.opts.Mode)
+	if err := p.visit(); err != nil {
+		return err
+	}
+	attrs := p.mergedAttrs(node)
+	style, err := applyStyleAttributes(inherited, attrs, p.opts.Mode)
 	if err != nil {
 		return err
 	}
@@ -246,6 +250,10 @@ func (p *parserState) walkMarkerNode(node *xmlNode, inherited model.Style, paren
 		if target == nil {
 			return fmt.Errorf("marker use reference %q not found", id)
 		}
+		if err := p.enterUse(id); err != nil {
+			return err
+		}
+		defer p.leaveUse(id)
 		vw := p.scene.ViewBox.W
 		if vw <= 0 {
 			vw = 300

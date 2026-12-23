@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -27,6 +28,32 @@ type parserState struct {
 	patterns          map[string]model.Pattern
 	patternResolving  map[string]bool
 	useDepth          map[string]int
+	visits            int
+}
+
+var errExpansionLimit = errors.New("SVG scene expansion limit exceeded")
+
+func (p *parserState) visit() error {
+	p.visits++
+	if p.visits > 100000 {
+		return errExpansionLimit
+	}
+	return nil
+}
+
+func (p *parserState) enterUse(id string) error {
+	if p.useDepth[id] != 0 {
+		return fmt.Errorf("use reference cycle detected at %q", id)
+	}
+	if len(p.useDepth) >= 64 {
+		return errExpansionLimit
+	}
+	p.useDepth[id] = 1
+	return nil
+}
+
+func (p *parserState) leaveUse(id string) {
+	delete(p.useDepth, id)
 }
 
 func Parse(r io.Reader, opts Options) (model.Scene, error) {
@@ -90,7 +117,7 @@ func (p *parserState) handleNonFatal(err error) error {
 	if err == nil {
 		return nil
 	}
-	if p.opts.Mode == ParseStrict {
+	if p.opts.Mode == ParseStrict || errors.Is(err, errExpansionLimit) {
 		return err
 	}
 	if p.opts.Mode == ParseWarn && p.opts.OnWarning != nil {
@@ -102,6 +129,9 @@ func (p *parserState) handleNonFatal(err error) error {
 func (p *parserState) walk(node *xmlNode, ctx context, renderDefs bool) error {
 	if node == nil {
 		return nil
+	}
+	if err := p.visit(); err != nil {
+		return err
 	}
 	if node.Name == "__root__" {
 		for _, child := range node.Children {
@@ -316,9 +346,10 @@ func (p *parserState) expandUse(node *xmlNode, ctx context, renderDefs bool) err
 		return fmt.Errorf("use reference %q not found", id)
 	}
 
-	if p.useDepth[id] >= 16 {
-		return fmt.Errorf("use reference cycle detected at %q", id)
+	if err := p.enterUse(id); err != nil {
+		return err
 	}
+	defer p.leaveUse(id)
 
 	vw, vh := p.scene.ViewBox.W, p.scene.ViewBox.H
 	if vw <= 0 {
@@ -342,10 +373,7 @@ func (p *parserState) expandUse(node *xmlNode, ctx context, renderDefs bool) err
 	// Referenced content applies use mapping first, then inherited parent transform.
 	useCtx.transform = useMap.Then(useCtx.transform)
 
-	p.useDepth[id]++
-	err := p.walk(target, useCtx, true)
-	p.useDepth[id]--
-	return err
+	return p.walk(target, useCtx, true)
 }
 
 func refID(raw string) string {
@@ -355,9 +383,6 @@ func refID(raw string) string {
 	}
 	if strings.HasPrefix(raw, "#") {
 		return strings.TrimSpace(raw[1:])
-	}
-	if i := strings.IndexByte(raw, '#'); i >= 0 && i < len(raw)-1 {
-		return strings.TrimSpace(raw[i+1:])
 	}
 	return ""
 }

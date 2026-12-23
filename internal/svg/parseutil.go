@@ -22,6 +22,9 @@ func parseFloat(raw string) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("invalid number %q: %w", raw, err)
 	}
+	if !finite(v) {
+		return 0, fmt.Errorf("non-finite number %q", raw)
+	}
 	return v, nil
 }
 
